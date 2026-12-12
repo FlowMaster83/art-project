@@ -249,3 +249,126 @@ Chrome. Рядки 1–5: власна збірка на `http://localhost:3100`
 14. Ввів «zzzzqqqq»: запит пішов через 528 мс, побачив «No shows with this title» і 0 карток. Помилок у консолі не було.
 15. Після виправлень другого рев'ю (300 мс) ввів «marvels agents»: запит пішов через 331 мс, побачив 4 картки, перша «Marvel's Agents of S.H.I.E.L.D.».
 16. Ввів «zzzzqqqq»: побачив «No shows with this title» і 0 карток. Помилок у консолі не було.
+
+## Feature 3
+
+### Prompt
+
+````text
+Додай перемикач світлої і темної теми.
+Вибрана тема зберігається після перезавантаження сторінки.
+Готово, коли зліва від поля пошуку буде перемикач з темної на світлу тему у вигляді одноконтурних іконок сонця та місяця відповідно, а при кліку перемикається світла тема (задній фон білий, картки білі, але мають голубий бордер) на темну (як зараз) і у зворотньому порядку, при перевантаженні сторінки, тема має зберігатись.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 3» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+````
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Feature 3: Light/dark theme switch
+
+##### Context
+The page has only a dark theme that follows `prefers-color-scheme`. The user wants a toggle to the left of the search field. It uses outline sun and moon icons. The chosen theme must survive a page reload.
+
+Answers from the user:
+- Default theme (nothing saved): system theme (`prefers-color-scheme`).
+- Icon shows the theme the click switches to: sun in dark theme, moon in light theme.
+- Light theme: white background, white cards, card border light blue `#93c5fd`.
+- Dark theme: as now. Cards stay white with the grey border `#ddd`.
+
+Stack: Next.js 16 (App Router), TypeScript, CSS Modules. No new dependencies.
+
+##### Steps
+1. Read the Next.js guides in `node_modules/next/dist/docs/` for `layout`, `next/script` and hydration warnings (AGENTS.md rule). Then code.
+2. `src/app/globals.css`: replace the `prefers-color-scheme` media blocks with attribute selectors.
+   - `:root` and `:root[data-theme="light"]`: `--background: #fff; --foreground: #171717; --card-border: #93c5fd; color-scheme: light`.
+   - `:root[data-theme="dark"]`: `--background: #0a0a0a; --foreground: #ededed; --card-border: #ddd; color-scheme: dark`.
+3. `src/app/layout.tsx`: add an inline script in `<head>` that runs before first paint.
+   - It reads `localStorage["theme"]`. If the value is `light` or `dark`, it uses it. Otherwise it uses `matchMedia("(prefers-color-scheme: dark)")`.
+   - It sets `document.documentElement.dataset.theme`. It is wrapped in `try/catch` (localStorage can be blocked).
+   - Add `suppressHydrationWarning` to `<html>` (the script changes its attributes before React hydrates).
+   - Purpose: no flash of the wrong theme on reload.
+4. New `src/components/ThemeToggle/ThemeToggle.tsx` + `ThemeToggle.module.css` (client component).
+   - Reads the current theme from `document.documentElement.dataset.theme` with `useSyncExternalStore` (server snapshot = `null`, so no hydration mismatch).
+   - Click: set `data-theme`, write `localStorage["theme"]`.
+   - Button with inline SVG outline icons (`stroke="currentColor"`, `fill="none"`): sun in dark theme, moon in light theme.
+   - `aria-label` "Switch to light theme" / "Switch to dark theme". Visible focus ring. Border and color use `var(--foreground)`, to match the search field.
+   - Before the theme is known (server render) the button renders without an icon, with a fixed size, so the layout does not jump.
+5. `src/components/Catalog/Catalog.tsx` + `Catalog.module.css`: in `.header`, wrap `ThemeToggle` and the search input in one `div` (flex, gap 8px, `ThemeToggle` first). Heading stays on the left. Keep wrapping on narrow screens.
+6. `src/components/ShowCard/ShowCard.module.css`: `border: 1px solid var(--card-border)`. Nothing else changes.
+7. Run `npm run lint` and `npm run build`.
+
+##### Decisions (not given by the user)
+- Theme state lives in `data-theme` on `<html>` plus `localStorage` key `theme`. No React context or library.
+- Inline script in `<head>` to avoid a flash on reload.
+- No "follow system" third state. After the first click the saved choice wins.
+- Dark theme cards unchanged (user's answer).
+- Spinner and "Try again" button colors unchanged (they already read fine on white).
+- No tests: the project has no test setup. Adding one is a new framework, so it needs your decision.
+- UI text (aria-labels) in English, as the existing UI.
+
+##### Verification (browser, Chrome)
+Needs two terminals: `npm run server` and `npm run dev`.
+1. Open the page. Check the toggle is left of the search field and the icon matches the theme.
+2. Click: dark to light. Check white background, white cards, light blue border (computed style `#93c5fd`).
+3. Click again: back to dark, cards with grey border.
+4. Reload in each theme. Check the theme stays and there is no visible flash.
+5. Clear `localStorage` and emulate system dark/light. Check the default follows the system.
+6. Narrow window: header wraps and nothing overlaps.
+7. Read the console. Report all errors (especially hydration warnings).
+Will not be checked: Safari/Firefox, real screen readers, blocked localStorage in the browser.
+
+### Code review
+
+`/code-review` знайшов п'ять дрібних зауважень (nit). Помилок, що ламають роботу, не було.
+
+1. `ThemeToggle.tsx:62`: логіка вибору теми є двічі (`resolveTheme()` і рядок `themeInitScript`), копії можуть розійтися. Рішення: виправити, дублювання прибрати обов'язково. Зроблено: одна функція `initTheme` у `src/lib/theme.ts`, скрипт у `<head>` будується з неї через `toString()`.
+2. `ThemeToggle.tsx:87`: до гідрації `aria-label` кнопки хибний («Switch to dark theme» у темній темі). Рішення: виправити. Зроблено: поки тема невідома, підпис «Toggle theme».
+3. `theme.ts:34`: `matchMedia` викликається поза `try/catch`, скрипт може впасти. Рішення: виправити. Зроблено: усе тіло `initTheme` у `try/catch`, у разі помилки тема `light`.
+4. `globals.css:1`: без JavaScript користувач із темною системною темою бачить світлу. Рішення: виправити. Зроблено: додано `@media (prefers-color-scheme: dark)` для `:root:not([data-theme])`.
+5. `ThemeToggle.tsx:71`: тема не синхронізується між вкладками (немає слухача `storage`). Рішення: не виправляти. Ви не включили цей пункт у список виправлень.
+
+### After review
+
+- Виправити зауваження 2, 3 та 4.
+- Зробити рефактор зауваження 1 і обов'язково прибрати дублювання логіки теми.
+
+### Browser check
+
+Перша перевірка (Chrome, `http://localhost:3000`, Express запущений мною):
+
+- Відкрив сторінку, очистив `localStorage`, перезавантажив: побачив темну тему, іконку сонця зліва від поля пошуку і картки.
+- Клікнув перемикач: побачив світлу тему, фон `rgb(255,255,255)`, білі картки, бордер `rgb(147,197,253)`, `aria-label` «Switch to dark theme», у `localStorage` `light`.
+- Перезавантажив сторінку у світлій темі: тема лишилась світлою.
+- Клікнув перемикач ще раз: побачив темну тему, фон `rgb(10,10,10)`, бордер карток `rgb(221,221,221)`, у `localStorage` `dark`.
+- Перезавантажив сторінку в темній темі: тема лишилась темною, сонце на кнопці.
+- Збільшив ділянку кнопки у світлій темі: побачив іконку місяця зліва від поля пошуку.
+- Прочитав консоль: помилок немає, одне попередження Next.js про `loading="eager"` для першої картинки (LCP).
+- Спробував змінити розмір вікна до 400px (`resize_window`): viewport на скріншоті не змінився, тому вузький екран цим способом не перевірено.
+
+Друга перевірка (системна тема, вузька ширина):
+
+- Підмінив `matchMedia` на темну тему, очистив `localStorage` і запустив скрипт з `<head>`: `data-theme` став `dark`.
+- Підмінив `matchMedia` на світлу тему і запустив скрипт: `data-theme` став `light`.
+- Записав у `localStorage` `light`, підмінив системну тему на темну і запустив скрипт: `data-theme` став `light`.
+- Відкрив сторінку в iframe шириною 360px: заголовок зверху, кнопка (x 16–54) і поле пошуку (x 62–325) на другому рядку, без накладання. Горизонтального скролу немає (`scrollWidth` 341), у світлій темі видно місяць.
+- Отримав HTML через `fetch('/')`: скрипт теми стоїть до `<body>`. Після гідрації кнопка не `disabled`.
+- Перезавантажив сторінку і прочитав консоль: лише `[HMR] connected`, помилок немає.
+
+Третя перевірка (після виправлень з рев'ю):
+
+- Очистив `localStorage` і відкрив сторінку: `dark`, підпис «Switch to light theme», 20 карток, бордер `rgb(221,221,221)`.
+- Клікнув перемикач: `light`, підпис «Switch to dark theme», бордер `rgb(147,197,253)`, у `localStorage` `light`.
+- Вручну зняв атрибут `data-theme` з `<html>`: підпис став «Toggle theme», бордер `rgb(221,221,221)` (спрацював фолбек `prefers-color-scheme`).
+- Перезавантажив сторінку: `light`, у `localStorage` `light`, 20 карток, на скріншоті місяць зліва від пошуку.
+- Прочитав консоль за шаблоном `error|warn|hydrat`: повідомлень немає.
+
+Не перевірено в браузері: режим із вимкненим JavaScript, блокований `localStorage`, справжня системна світла тема ОС, відновлення атрибута після remount у dev Strict Mode, інші браузери.

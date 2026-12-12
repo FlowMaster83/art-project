@@ -1,13 +1,26 @@
-:root {
+:root,
+:root[data-theme="light"] {
   --background: #ffffff;
   --foreground: #171717;
+  --card-border: #93c5fd;
+  color-scheme: light;
 }
 
+/* Without JavaScript no data-theme is set: follow the system preference. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --background: #0a0a0a;
     --foreground: #ededed;
+    --card-border: #ddd;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --card-border: #ddd;
+  color-scheme: dark;
 }
 
 html {
@@ -41,10 +54,4 @@ body {
 a {
   color: inherit;
   text-decoration: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
 }

@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { type Show, fetchShows } from "@/lib/shows";
 import { ShowCard } from "../ShowCard/ShowCard";
+import { ThemeToggle } from "../ThemeToggle/ThemeToggle";
 import styles from "./Catalog.module.css";
 
 type State =
@@ -88,14 +89,17 @@ export function Catalog() {
     <>
       <div className={styles.header}>
         <h1 className={styles.heading}>TV shows</h1>
-        <input
-          type="search"
-          className={styles.search}
-          aria-label="Search shows by title"
-          placeholder="Search by title"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+        <div className={styles.controls}>
+          <ThemeToggle />
+          <input
+            type="search"
+            className={styles.search}
+            aria-label="Search shows by title"
+            placeholder="Search by title"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
       </div>
       <div
         className={styles.results}
