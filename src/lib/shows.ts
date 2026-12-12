@@ -9,8 +9,15 @@ export type Show = {
   image: string | null;
 };
 
-export async function fetchShows(signal?: AbortSignal): Promise<Show[]> {
-  const response = await fetch("/api/shows", { signal });
+export async function fetchShows(
+  signal?: AbortSignal,
+  query?: string,
+): Promise<Show[]> {
+  const trimmed = query?.trim() ?? "";
+  const url = trimmed
+    ? `/api/shows?q=${encodeURIComponent(trimmed)}`
+    : "/api/shows";
+  const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);
   }

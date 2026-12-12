@@ -124,3 +124,128 @@ Chrome, `http://localhost:3000`.
 8. Після додавання рейтингу, статусу й мережі: перезавантажив сторінку, побачив по шість рядків у кожній з 20 карток («Rating: 6.6», «Status: Ended», «Network: CBS» у першій), запасних текстів немає, лише попередження про LCP в консолі.
 9. Після виправлень з рев'ю: перезавантажив сторінку, побачив 20 карток, шість рядків у кожній, `alt=""` у всіх зображень, помилок у консолі немає.
 10. Зупинив Express, перезавантажив сторінку, підмінив `fetch` на відповідь `{}` і натиснув «Try again»: побачив повідомлення про помилку, сторінка не впала; у консолі лише `[HMR]` і `[Fast Refresh]`.
+
+## Feature 2
+
+### Prompt
+
+````text
+Додай над каталогом поле пошуку за назвою серіалу.
+Якщо пошук іде через API, використай наявну функцію запиту з src/lib/shows.ts.
+Коли нічого не знайдено, сторінка показує повідомлення про це.
+Готово, коли поле пошуку розташоване справа від напису TV shows, при введенні назви, сторінка показує серіали, які відповідають введеному слову в полі пошуку. Якщо такої назви немає, на сторінці має бути напис No shows with this title, а сама сторінка не має показувати жодної картки. Це перевірити можна через введення назви в поле пошуку.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 2» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+````
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Feature 2: Search field for the TV shows catalog
+
+##### Context
+The catalog shows the first 20 TV shows. The user wants a search field right of the "TV shows" heading. Typing a title shows the matching shows. No match shows the text "No shows with this title" and zero cards. Answers from the user: search goes through the TVmaze API; empty field shows the default 20 shows.
+
+TVmaze has `GET https://api.tvmaze.com/search/shows?q=<text>`. It returns `[{ score, show }]`. The search is fuzzy, so a result may not contain the exact typed substring.
+
+##### Steps
+1. `NOTES.md`: add section "Feature 2" with Prompt (unchanged), Plan changes (in Ukrainian, or None) and Plan (this plan, headings three levels lower).
+2. `server/index.ts`: `GET /api/shows` accepts optional `q`.
+   - `q` empty or missing: current behavior (first 20, 60 s cache).
+   - `q` not empty (trimmed): fetch `https://api.tvmaze.com/search/shows?q=<encoded q>` with the same 10 s timeout. Take `item.show`, map with the existing mapper (extract it to a function, no behavior change), limit 20. No match returns `[]` with status 200.
+   - Upstream errors: same `502` handling as now. No cache for search results.
+3. `src/lib/shows.ts`: change `fetchShows(signal?, query?)`. The same function is reused. With a non-empty `query` it requests `/api/shows?q=<encodeURIComponent(query)>`. Existing checks stay.
+4. `src/components/Catalog/Catalog.tsx` (+ CSS module):
+   - Add `query` state and a debounced value (300 ms). The effect calls `fetchShows(signal, debouncedQuery)`. The AbortController cancels outdated requests.
+   - Move the `<h1>TV shows</h1>` from `page.tsx` into `Catalog`, in a header row: heading on the left, `<input type="search">` on the right (flex, `justify-content: space-between`, wraps on narrow screens). The input has an accessible label and stays mounted in every state.
+   - Loading and error states render only in the results area, below the header. Typing does not lose focus.
+   - Success with an empty list: render `<p role="status">No shows with this title</p>` and no `<ul>`, so no cards.
+5. `src/app/page.tsx`: remove the `<h1>` (it moves to `Catalog`). Remove the unused `.heading` rule only if it becomes unused.
+6. Run `npm run lint` and `npm run build`.
+
+##### Decisions (not given by the user)
+- Search is server-side through Express, which calls the TVmaze search endpoint. Reason: the user chose the API.
+- Debounce 300 ms. Reason: avoids a request per keystroke.
+- Whitespace-only input counts as empty.
+- Result limit 20, same as the default list.
+- Search results are not cached.
+- UI text in English, as in the existing UI.
+- Heading moves into `Catalog` so that the heading and the field share a row. No new dependencies.
+- No automated tests (the project has none). Checks are manual.
+
+##### Verification
+1. `npm run lint` and `npm run build` pass.
+2. `curl "localhost:4000/api/shows?q=breaking"` returns 200 with matching shows. `q=zzzzqqqq` returns `[]`. No `q` returns 20.
+3. Start `npm run server` and `npm run dev`. Open `http://localhost:3000` in Chrome (Claude in Chrome).
+4. Check: the field is right of the "TV shows" heading; typing a known title shows matching cards; typing a nonsense title shows "No shows with this title" and zero cards; clearing the field returns 20 cards; the spinner shows while searching; the input keeps focus.
+5. Error check: stop Express, type a title: error message appears.
+6. Read the console and network. Report every error verbatim.
+7. Report what was seen and what was not checked (other browsers, narrow widths, slow network).
+
+### Code review
+
+Перевірку виконав `/code-review` двічі.
+
+Перший запуск: п'ять дрібних зауважень. Рішення щодо кожного (ви сказали виправити всі пункти):
+
+1. `server/index.ts:100` (дрібне): запити пошуку до TVmaze без кешу й обробки ліміту, відповідь 429 перетворюється на 502. Рішення: виправити (кеш пошуку й окрема відповідь 429).
+2. `server/index.ts:53` (дрібне): повторний параметр `?q=a&q=b` дає масив, і сервер віддає звичайний список. Рішення: виправити (береться перший елемент).
+3. `server/index.ts:83` (дрібне): елемент відповіді без `show` валить увесь пошук у 502. Рішення: виправити (такі елементи відкидаються).
+4. `Catalog.tsx:65` (дрібне): повідомлення «No shows with this title» показується і без пошуку, а нечіткий пошук TVmaze може повернути картки без введеного слова. Рішення: виправити (повідомлення лише при непорожньому запиті, сервер залишає лише назви з введеним текстом).
+5. `Catalog.module.css:17` (дрібне): поле пошуку з жорстким кольором рамки, у темній темі її майже не видно. Рішення: виправити (кольори зі змінних `--foreground` і `--background`).
+
+Другий запуск: шість зауважень (одне важливе, п'ять дрібних). Ви сказали виправити всі пункти й питати про суперечливі. Рішення щодо кожного:
+
+1. `server/index.ts:99` (важливе): фільтр за підрядком відкидає справжні збіги («marvels agents», подвійний пробіл, діакритика). Рішення: виправити (нормалізація рядків).
+2. `server/index.ts:112` (дрібне): якщо `name` не рядок, фільтр кидає помилку і пошук дає 502. Рішення: виправити (перевірка `typeof show.name === "string"`).
+3. `server/index.ts:105` (дрібне): кеш пошуку суперечить плану («без кешу»). Ви вибрали: лишити кеш, записати в NOTES.md.
+4. `Catalog.tsx:12` (дрібне): затримка 500 мс, у плані 300 мс. Ви вибрали: повернути 300 мс.
+5. `server/index.ts:78` (дрібне): відповідь 429 змінила поведінку звичайного списку (було 502). Ви вибрали: прибрати 429 повністю.
+6. `globals.css:15` (дрібне): `scrollbar-gutter: stable` (глобально) і `min-height: 60vh` поза планом. Ви вибрали: лишити обидва, записати в NOTES.md.
+
+### After review
+
+- Виправити всі п'ять пунктів першого рев'ю й додатково прибрати стрибки інтерфейсу під час пошуку. Зроблено:
+  - кеш пошуку на 60 с (до 100 записів) і окрема відповідь 429;
+  - перший елемент для повторного `q`;
+  - відкидання елементів без `show`;
+  - повідомлення «No shows with this title» лише при непорожньому запиті (без запиту: «No shows to display»), фільтр за назвою на сервері;
+  - кольори поля пошуку зі змінних `--foreground` і `--background`;
+  - стрибки: під час нового пошуку лишаються попередні картки (напівпрозорі), `min-height: 60vh` для області результатів, `scrollbar-gutter: stable` на `html`.
+- Зробити затримку пошуку 500 мс через власний хук `useDebounce` (`src/hooks/useDebounce.ts`). Зроблено. Пізніше, у другому рев'ю, ви вирішили повернути 300 мс.
+- Виправити всі пункти другого рев'ю і питати про суперечливі. Зроблено:
+  - порівняння нормалізованих рядків (без регістру, діакритики й апострофів, інша пунктуація як пробіл);
+  - перевірка, що `name` є рядком;
+  - запит із самої пунктуації дає порожній список;
+  - затримка знову 300 мс;
+  - відповідь 429 прибрано;
+  - кеш пошуку, `scrollbar-gutter` і `min-height: 60vh` залишено за вашим вибором.
+
+### Browser check
+
+Chrome. Рядки 1–5: власна збірка на `http://localhost:3100` з Express на порту 4100. Далі: `http://localhost:3000`.
+
+1. Відкрив сторінку: побачив заголовок «TV shows», поле пошуку праворуч від нього і 20 карток (спочатку постери були сірі).
+2. Клікнув у поле і ввів «breaking»: побачив 10 карток («Breaking Bad», «Breaking Bear», «Breaking Amish» та ін.), поле лишилося у фокусі.
+3. Виділив текст і ввів «zzzzqqqq»: побачив «No shows with this title» і 0 карток.
+4. Очистив поле: побачив 20 карток. У консолі повідомлень не було.
+5. Зупинив Express і ввів «arrow»: побачив «Could not load shows. Please try again.» і кнопку «Try again».
+6. На 3000 зі старим Express ввів «breaking», потім «zzzzqqqq»: в обох випадках лишилося 20 карток, повідомлення про порожній результат не було.
+7. На 3000 викликав `fetch('/api/shows?q=breaking')` зі сторінки: відповідь 200, 20 серіалів, перший «Under the Dome». У консолі лише попередження Next про LCP для першої картинки.
+8. Після перезапуску Express на 3000 ввів «breaking»: побачив 10 карток, перший «Breaking Bad».
+9. На 3000 ввів «zzzzqqqq»: побачив «No shows with this title» і 0 карток.
+10. На 3000 очистив поле: побачив 20 карток. У консолі лише попередження про LCP.
+11. Після вашого повідомлення про помилку `useEffect` відкрив сторінку заново і ввів «arrow»: побачив 10 карток, помилок у консолі не було.
+12. Після виправлень першого рев'ю: ввів «breaking», потім «zzzzqqqq», потім очистив поле, і записував положення елементів кожні 50 мс (210 замірів). Поле (x=1217, y=25), заголовок (x=369) і ширина смуги прокрутки (15 px) не змінювалися. Кількість карток змінювалася 20, 10, 0, 20. У консолі лише попередження про LCP.
+13. Після `useDebounce` на 500 мс підмінив `fetch` і ввів «breaking»: запит пішов через 538 мс після останнього введення, побачив 10 карток («Breaking Bad» перша).
+14. Ввів «zzzzqqqq»: запит пішов через 528 мс, побачив «No shows with this title» і 0 карток. Помилок у консолі не було.
+15. Після виправлень другого рев'ю (300 мс) ввів «marvels agents»: запит пішов через 331 мс, побачив 4 картки, перша «Marvel's Agents of S.H.I.E.L.D.».
+16. Ввів «zzzzqqqq»: побачив «No shows with this title» і 0 карток. Помилок у консолі не було.
