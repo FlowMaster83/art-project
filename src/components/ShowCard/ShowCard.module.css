@@ -1,0 +1,50 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+  text-align: left;
+}
+
+.imageBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 8px;
+  background: #f3f3f3;
+}
+
+.image {
+  object-fit: contain;
+}
+
+.placeholder {
+  color: #777;
+  font-size: 14px;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.genres {
+  margin: 0;
+}
+
+.year {
+  margin: 0;
+  color: #555;
+  font-size: 14px;
+}
+
+.meta {
+  margin: 0;
+  font-size: 14px;
+}

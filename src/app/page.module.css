@@ -1,0 +1,10 @@
+.main {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.heading {
+  margin: 0 0 24px;
+}
