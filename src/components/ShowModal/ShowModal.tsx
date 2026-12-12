@@ -34,9 +34,9 @@ export function ShowModal({ show, onClose }: Props) {
     if (!dialog.open) {
       dialog.showModal();
     }
-    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
     };
   }, []);
 

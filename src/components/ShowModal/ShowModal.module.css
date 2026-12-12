@@ -8,6 +8,7 @@
   background: var(--modal-background);
   color: var(--modal-foreground);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .dialog::backdrop {
