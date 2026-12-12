@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
         source: "/api/shows",
         destination: `http://localhost:${process.env.API_PORT ?? 4000}/api/shows`,
       },
+      {
+        source: "/api/shows/:id",
+        destination: `http://localhost:${process.env.API_PORT ?? 4000}/api/shows/:id`,
+      },
     ];
   },
 };

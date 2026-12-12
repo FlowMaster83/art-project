@@ -22,6 +22,41 @@ type TvMazeShow = {
 
 type TvMazeSearchItem = { show: TvMazeShow };
 
+type TvMazeShowDetails = TvMazeShow & {
+  type: string | null;
+  language: string | null;
+  runtime: number | null;
+  averageRuntime: number | null;
+  ended: string | null;
+  summary: string | null;
+  schedule: { time: string; days: string[] } | null;
+  network: { name: string; country: { name: string } | null } | null;
+  webChannel: { name: string; country: { name: string } | null } | null;
+};
+
+type TvMazeCastItem = {
+  person?: { name?: string; image?: { medium?: string } | null };
+  character?: { name?: string };
+};
+
+type CastMember = {
+  name: string;
+  character: string | null;
+  image: string | null;
+};
+
+type ShowDetails = PublicShow & {
+  summary: string | null;
+  type: string | null;
+  language: string | null;
+  runtime: number | null;
+  ended: string | null;
+  scheduleDays: string[];
+  scheduleTime: string | null;
+  networkCountry: string | null;
+  cast: CastMember[];
+};
+
 type PublicShow = {
   id: number;
   name: string;
@@ -45,6 +80,98 @@ function toPublicShow(show: TvMazeShow): PublicShow {
     image: show.image?.original ?? null,
   };
 }
+
+const CAST_LIMIT = 8;
+const DETAILS_CACHE_MAX = 100;
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+function htmlToText(html: string | null | undefined): string | null {
+  if (!html) {
+    return null;
+  }
+  const text = html
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/p\s*>/gi, "\n\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+      if (entity[0] === "#") {
+        const code =
+          entity[1].toLowerCase() === "x"
+            ? parseInt(entity.slice(2), 16)
+            : parseInt(entity.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : match;
+      }
+      return HTML_ENTITIES[entity.toLowerCase()] ?? match;
+    })
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text === "" ? null : text;
+}
+
+function toShowDetails(
+  show: TvMazeShowDetails,
+  cast: TvMazeCastItem[],
+): ShowDetails {
+  const members: CastMember[] = [];
+  for (const item of cast) {
+    const name = item?.person?.name;
+    if (typeof name !== "string" || name === "") {
+      continue;
+    }
+    members.push({
+      name,
+      character: item.character?.name || null,
+      image: item.person?.image?.medium ?? null,
+    });
+    if (members.length >= CAST_LIMIT) {
+      break;
+    }
+  }
+  const channel = show.network ?? show.webChannel;
+  return {
+    ...toPublicShow(show),
+    summary: htmlToText(show.summary),
+    type: show.type || null,
+    language: show.language || null,
+    runtime: show.runtime ?? show.averageRuntime ?? null,
+    ended: show.ended || null,
+    scheduleDays: show.schedule?.days ?? [],
+    scheduleTime: show.schedule?.time || null,
+    networkCountry: channel?.country?.name ?? null,
+    cast: members,
+  };
+}
+
+async function fetchUpstreamJson(
+  url: string,
+): Promise<{ status: number; body: unknown }> {
+  const upstream = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!upstream.ok) {
+    return { status: upstream.status, body: null };
+  }
+  const contentType = upstream.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error("Upstream returned non-JSON response");
+  }
+  return { status: upstream.status, body: await upstream.json() };
+}
+
+const detailsCache = new Map<
+  number,
+  { show: ShowDetails; expiresAt: number }
+>();
 
 let cache: { shows: PublicShow[]; expiresAt: number } | null = null;
 const searchCache = new Map<string, { shows: PublicShow[]; expiresAt: number }>();
@@ -127,6 +254,59 @@ app.get("/api/shows", async (req, res) => {
     res.json(publicShows);
   } catch (error) {
     console.error("Shows request failed:", error);
+    res.status(502).json({ error: "Upstream request failed" });
+  }
+});
+
+app.get("/api/shows/:id", async (req, res) => {
+  const rawId = req.params.id;
+  const id = /^\d{1,9}$/.test(rawId) ? Number(rawId) : 0;
+  if (id < 1) {
+    res.status(400).json({ error: "Invalid show id" });
+    return;
+  }
+  const cached = detailsCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json(cached.show);
+    return;
+  }
+  try {
+    const [showResult, castResult] = await Promise.all([
+      fetchUpstreamJson(`https://api.tvmaze.com/shows/${id}`),
+      fetchUpstreamJson(`https://api.tvmaze.com/shows/${id}/cast`).catch(
+        (error: unknown) => {
+          console.error("Cast request failed:", error);
+          return { status: 0, body: null };
+        },
+      ),
+    ]);
+    if (showResult.status === 404) {
+      res.status(404).json({ error: "Show not found" });
+      return;
+    }
+    if (showResult.status !== 200) {
+      res.status(502).json({ error: `Upstream status ${showResult.status}` });
+      return;
+    }
+    const body = showResult.body;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      res.status(502).json({ error: "Unexpected upstream response shape" });
+      return;
+    }
+    const cast = Array.isArray(castResult.body)
+      ? (castResult.body as TvMazeCastItem[])
+      : [];
+    const details = toShowDetails(body as TvMazeShowDetails, cast);
+    if (detailsCache.size >= DETAILS_CACHE_MAX) {
+      detailsCache.clear();
+    }
+    detailsCache.set(id, {
+      show: details,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    });
+    res.json(details);
+  } catch (error) {
+    console.error("Show details request failed:", error);
     res.status(502).json({ error: "Upstream request failed" });
   }
 });

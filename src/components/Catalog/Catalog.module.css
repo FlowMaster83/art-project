@@ -30,6 +30,10 @@
   font: inherit;
 }
 
+.search::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
 .results {
   min-height: 60vh;
 }

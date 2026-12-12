@@ -372,3 +372,114 @@ Will not be checked: Safari/Firefox, real screen readers, blocked localStorage i
 - Прочитав консоль за шаблоном `error|warn|hydrat`: повідомлень немає.
 
 Не перевірено в браузері: режим із вимкненим JavaScript, блокований `localStorage`, справжня системна світла тема ОС, відновлення атрибута після remount у dev Strict Mode, інші браузери.
+
+## Feature 4
+
+### Prompt
+
+````text
+Додай модальне вікно з деталями картки: клік на картку відкриває вікно з докладнішими даними про цей елемент.
+У вікні покажи картинку, назву та усі поля, які в нас є + ті, що пропонує API за своїм функціоналом.
+Готово, коли клік на будь-яку картку відкриває вікно з даними саме цього елемента; вікно закривається кнопкою, клавішею Esc і кліком поза ним, а клік усередині його не закриває; у вікні немає undefined, null і порожніх полів (поле без даних не показується разом із підписом).
+Як перевірити: відкрий щонайменше три різні картки й звір дані з відповіддю API; закрий вікно кожним із трьох способів; відкрий елемент, у якого бракує частини даних, а якщо такого немає, тимчасово підстав null та порожній рядок і потім прибери ці зміни; переглянь вікно у світлій і темній темі та відкрий картку з результатів пошуку.
+Перевір результат у браузері: покажи, що перевірив, що побачив і чого не перевірив.
+Якщо в консолі є помилки, наведи їх.
+Перед планом спитай мене про все, що незрозуміло.
+Після затвердження плану спершу створи в NOTES.md розділ «Feature 4» з підрозділами Prompt, Plan changes і Plan.
+У Prompt встав цей промпт без змін.
+У Plan changes перелічи українською, що я просив змінити в плані, або напиши None.
+У Plan встав затверджений план без змін, тільки зроби його заголовки на три рівні нижчими.
+````
+
+### Plan changes
+
+None
+
+### Plan
+
+#### Feature 4: Show details modal
+
+##### Context
+A click on a card must open a modal with full data for that show. The modal shows the image, the title and all fields the card has. It also shows extra fields from TVmaze: summary, type, language, runtime, premiere and end dates, schedule, network country, and cast. Links are not included (user choice).
+
+Answers from the user:
+- Extra data: summary, type, language, runtime; schedule and dates; cast.
+- Source: new Express endpoint `GET /api/shows/:id`.
+
+##### Steps
+1. `NOTES.md`: add section "Feature 4" with Prompt (verbatim), Plan changes (Ukrainian, or None) and Plan (this plan, headings three levels lower). Do this first, after approval.
+2. `server/index.ts`: add `GET /api/shows/:id`.
+   - Validate `id` as a positive integer. Else `400`.
+   - Fetch `https://api.tvmaze.com/shows/{id}` and `/shows/{id}/cast` in parallel. Use the existing timeout and the same checks as the list route (status, JSON content type).
+   - Show 404 from TVmaze: return `404`. Other upstream errors: `502 {"error": ...}`. A cast failure does not fail the request: return an empty cast.
+   - Return a `ShowDetails` object: the existing `PublicShow` fields plus `summary` (HTML tags stripped, entities decoded), `type`, `language`, `runtime`, `premiered`, `ended`, `schedule` (days, time), `networkCountry`, `cast` (first 8: person name, character name, person image).
+   - Missing values are `null` or `[]`. Small in-memory cache with TTL, like the list route.
+3. `next.config.ts`: add a rewrite `/api/shows/:id` to the Express server. Image host `static.tvmaze.com` is already allowed.
+4. `src/lib/shows.ts`: add the `ShowDetails` type and `fetchShowDetails(id, signal)`. Add a helper that builds the list of `{label, value}` rows and skips every empty value (`null`, `undefined`, empty string, empty array). The label is never shown without a value.
+5. New component `src/components/ShowModal/ShowModal.tsx` + `.module.css`.
+   - Native `<dialog>` opened with `showModal()`. Esc closes it (native). A click on the backdrop closes it (`event.target === dialog`). A click inside does not. A close button closes it.
+   - Shows the card data at once (from the list item), then loads details. While loading: spinner. On error: message and "Try again" button. The request is aborted on close.
+   - Styles use theme variables from `globals.css`. Add modal colour variables for light and dark. Page scroll is locked while the modal is open.
+   - The image uses `next/image` with a meaningful `alt`.
+6. `ShowCard` becomes a real `<button>` (keyboard accessible) and takes an `onOpen` prop. `Catalog.tsx` keeps `selectedShow` state and renders one `ShowModal`. It works for the default list and for search results, because both use `renderGrid`.
+7. UI language: English, like the existing UI text.
+
+##### Reused code
+`PublicShow`/`toPublicShow`, the upstream fetch checks and cache pattern in `server/index.ts`; `getGenres`, `getRating`, `getNetwork`, `getYear` in `src/lib/shows.ts`; spinner and button styles in `Catalog.module.css`.
+
+##### Verification
+- `npm run lint` and `npx tsc --noEmit`. `npm run build`.
+- `curl` the new endpoint for 3 ids, for an invalid id (400) and for a missing id (404).
+- In the browser (Chrome tools), with both servers running:
+  1. Open at least 3 different cards. Compare data with the TVmaze response.
+  2. Close the modal by the button, by Esc, and by a click outside. Check that a click inside does not close it.
+  3. Open a show with missing data. If none exists, substitute `null` and an empty string temporarily, check, then remove the change.
+  4. Check light and dark theme.
+  5. Search for a title and open a card from the results.
+  6. Read the console. Report all errors.
+- Report what was checked, what was seen, and what was not checked.
+- No commit unless the user asks.
+
+### Code review
+
+`/code-review` знайшов шість зауважень: два важливі і чотири дрібні (nit).
+
+1. `ShowCard.tsx:12`: картка стала `<button>`, а всередині лишились `<div>` і `<p>`. Це недопустимий HTML, бо кнопка може містити лише inline-елементи. Екранний читач читає всю картку як одну назву кнопки. Важливе. Рішення: виправити. Зроблено: `<div>` і `<p>` замінено на `<span>` із `display: block`.
+2. `ShowModal.tsx:68`: якщо виділити текст у вікні й відпустити мишу над фоном, вікно закривається, бо клік потрапляє на сам `<dialog>`. Важливе. Рішення: виправити. Зроблено: вікно закривається, лише якщо і натискання миші, і клік були на фоні.
+3. `ShowModal.tsx:139`: фото акторів приходять із сервера, але вікно їх не показує. Дрібне. Рішення: виправити. Зроблено: показано круглі мініатюри 36×36 біля акторів.
+4. `shows.ts:105`: рядки «Year» і «Premiered» дублюють один одного. Дрібне. Рішення: виправити. Зроблено: рядок «Year» прибрано, лишився «Premiered».
+5. `ShowModal.tsx:36`: при закритті вікна `body.style.overflow` скидається в порожній рядок, а не в попереднє значення. Дрібне. Рішення: не виправляти. Ви не включили цей пункт у список виправлень.
+6. `globals.css:18`: змінні `--modal-*` у блоці `@media` мають хибний відступ. Дрібне. Рішення: не виправляти. Ви не включили цей пункт у список виправлень.
+
+### After review
+
+- Виправити зауваження 1, 2, 3 і 4.
+- Змінити курсор на `pointer` при наведенні на іконку очищення поля пошуку (хрестик в інпуті).
+
+### Browser check
+
+Перша перевірка (Chrome, production-збірка на `http://localhost:3010`, Express на порту 4010; порти 3000 і 4000 тоді займали старі процеси):
+
+1. Відкрив сторінку: побачив темну тему і 20 карток.
+2. Скриптом клікнув по картках 1, 6 і 13 і порівняв вікно з відповіддю `/api/shows/{id}`: побачив «Under the Dome», «The 100» і «The Flash». Назва, початок summary і актори збіглися з API. У тексті вікон немає `undefined`, `null` і `NaN`.
+3. Клікнув першу картку мишею: побачив вікно з постером, полями, summary і акторами.
+4. Клікнув усередині вікна: вікно лишилось відкритим.
+5. Натиснув Esc: вікно закрилось.
+6. Відкрив картку, клікнув по фону поза вікном: вікно закрилось.
+7. Відкрив картку, клікнув кнопку ×: вікно закрилось.
+8. Підмінив у вкладці `fetch` так, що деталі прийшли з `null`, порожніми рядками й масивами, і відкрив картку «Arrow»: вікно показало лише «Year», «Status» і «Premiered» (поля з даних списку), без порожніх підписів. Підміну зняв, файли не змінював.
+9. Ввів у пошук «breaking» і відкрив першу картку з результатів: побачив вікно «Breaking Bad» з правильними даними.
+10. Перший клік по перемикачу теми схибив (координати були хибні, тема лишилась темною). Клікнув ще раз по перемикачу: тема стала світлою.
+11. Відкрив картку у світлій темі: побачив читабельне біле вікно з голубим бордером.
+12. Перезавантажив сторінку, відкрив другу картку («Person of Interest»): вікно відкрилось. Консоль перед цим не фіксувалась (інструмент починає збір з першого виклику); після перезавантаження повідомлень немає.
+
+Друга перевірка (після виправлень, Chrome, dev-сервер `http://localhost:3000` після перезапуску процесів):
+
+1. Перезавантажив сторінку, скриптом перевірив першу картку: усередині кнопки немає `div` і `p`. Вигляд карток на скріншоті не змінився.
+2. Відкрив першу картку: у вікні 8 акторів із 8 фото, жодне не зламане. Рядка «Year» немає, є «Premiered». Бачив скріншот із круглими мініатюрами.
+3. Симулював подіями миші натискання всередині вікна і клік, що потрапив на фон: вікно лишилось відкритим. Симулював натискання і клік на фоні: вікно закрилось. Справжнє перетягування мишею не виконував.
+4. Натиснув Esc: вікно закрилось.
+5. Ввів у поле пошуку «x»: побачив хрестик очищення. У завантаженому CSS є правило `cursor: pointer` для `::-webkit-search-cancel-button`. `getComputedStyle` для цього псевдоелемента повернув `text`, тому реальний вигляд курсора не бачив.
+6. Прочитав консоль: помилок немає.
+
+Не перевірено: вузький екран, Safari, Firefox, екранні читачі, повільна мережа, реальний вигляд курсора над хрестиком, справжнє виділення тексту мишею з відпусканням на фоні.

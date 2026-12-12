@@ -3,6 +3,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { type Show, fetchShows } from "@/lib/shows";
+import { ShowModal } from "../ShowModal/ShowModal";
 import { ShowCard } from "../ShowCard/ShowCard";
 import { ThemeToggle } from "../ThemeToggle/ThemeToggle";
 import styles from "./Catalog.module.css";
@@ -14,12 +15,16 @@ type State =
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-function renderGrid(shows: Show[], stale: boolean): ReactNode {
+function renderGrid(
+  shows: Show[],
+  stale: boolean,
+  onOpen: (show: Show) => void,
+): ReactNode {
   return (
     <ul className={stale ? `${styles.grid} ${styles.stale}` : styles.grid}>
       {shows.map((show) => (
         <li key={show.id}>
-          <ShowCard show={show} />
+          <ShowCard show={show} onOpen={onOpen} />
         </li>
       ))}
     </ul>
@@ -30,6 +35,7 @@ export function Catalog() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
+  const [selectedShow, setSelectedShow] = useState<Show | null>(null);
   const debouncedQuery = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
 
   useEffect(() => {
@@ -58,7 +64,7 @@ export function Catalog() {
 
   let results: ReactNode;
   if (isLoading && state.status === "success" && state.shows.length > 0) {
-    results = renderGrid(state.shows, true);
+    results = renderGrid(state.shows, true, setSelectedShow);
   } else if (isLoading) {
     results = (
       <div className={styles.center} role="status">
@@ -82,7 +88,7 @@ export function Catalog() {
       </p>
     );
   } else if (state.status === "success") {
-    results = renderGrid(state.shows, false);
+    results = renderGrid(state.shows, false, setSelectedShow);
   }
 
   return (
@@ -107,6 +113,13 @@ export function Catalog() {
       >
         {results}
       </div>
+      {selectedShow ? (
+        <ShowModal
+          key={selectedShow.id}
+          show={selectedShow}
+          onClose={() => setSelectedShow(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -8,11 +8,15 @@
   background: #fff;
   color: #111;
   text-align: left;
+  width: 100%;
+  font: inherit;
+  cursor: pointer;
 }
 
 .imageBox {
   position: relative;
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: center;
   aspect-ratio: 2 / 3;
@@ -30,21 +34,25 @@
 }
 
 .title {
+  display: block;
   margin: 0;
   font-weight: 600;
 }
 
 .genres {
+  display: block;
   margin: 0;
 }
 
 .year {
+  display: block;
   margin: 0;
   color: #555;
   font-size: 14px;
 }
 
 .meta {
+  display: block;
   margin: 0;
   font-size: 14px;
 }
